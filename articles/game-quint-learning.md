@@ -274,11 +274,7 @@ assert(oyster.state == OysterMinigame.State.DISABLED, "交換タイマーが完�
 
 `end_delay_timer.stop()` でリザルト画面への切り替えを止め、同じ牡蠣を残します。交換タイマー後に `_apply_visuals()` がゲージを書き直すので、その通知を待って操作状態をもう一度確認します。
 
-```powershell
-godot --headless --path . --script tests/knife_replacement_timeout_test.gd
-```
-
-Godot 4.7では時間切れの直後と交換タイマーが切れたあとの両方で `DISABLED` を確認できました。
+テストでは、制限時間が切れると操作が無効になり、そのあと交換タイマーが切れても操作は復活しませんでした。TLCで検査した「時間切れなら操作は無効」というルールが、この順序では実装でも守られていることが分かりました。
 
 ## ゲームのどんなルールを検査できるか
 
