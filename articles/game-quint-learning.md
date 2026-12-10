@@ -8,11 +8,7 @@ published: false
 
 この記事は[Anthrotech Advent Calendar 2026](https://adventar.org/calendars/13298)の9日目の記事です。
 
-ゲーム開発でもAIに実装を任せることが多くなった今日、その分検証に力を入れようという動きがあるように見えます。その中で気になったのがTLA+です。起こり得る出来事と守りたいルールを書くと、状態の変化を機械的に検査することができるツールです。
-
-ゲーム開発でも使えそうだなと思ったので、今回はこのTLA+を自分が作ったゲームでも試してみます。
-
-なお今回はTLA＋をTypeScriptライクな文法で書けてより分かりやすいQuintを使いました。
+ゲームの実装をAIに任せる機会が増えるなかで、実装が仕様どおりに動くかをどう確かめるかが気になりました。今回は自作ゲームのタイマー処理を題材に、TLA+のモデル検査を試します。モデルの記述に使うのは、TypeScriptに似た文法で書けるQuintです。
 
 ## 作ったゲームについて
 
@@ -24,7 +20,7 @@ published: false
 
 ## 何を検査するか
 
-ドパ・牡蠣では牡蠣が開かない角度で無理に押し続けると、ナイフが折れて交換されるまで一定時間操作できないペナルティが発生します。交換にかかるのはほんの数秒ですが、交換している間もゲーム全体の残り時間は減ります。そのため時間切れになった後に交換タイマーが切れるということが起こり得ます。この場合起こってほしくないのは「ゲーム全体の時間が切れた後に交換タイマーが切れて交換が完了し、ゲームが終了しているのにナイフが操作可能になること」です。これを防ぐために、Quintで状態遷移をモデル化して検査します。
+ドパ・牡蠣では、殻が開かない角度で押し続けるとナイフが折れます。交換が終わるまで操作できず、その間もゲームの残り時間は減ります。ゲームの制限時間が先に切れた場合、そのあとナイフの交換タイマーが切れても操作は無効のまま。これが今回検査するルールです。
 
 ```mermaid
 graph TB
@@ -39,13 +35,7 @@ graph TB
     EndPending -->|交換タイマーが切れる| Ended
 ```
 
-モデルに書くのは、今回の検査で必要な「ナイフの状態」「交換タイマー」「制限時間」の3つの状態です。
-
-## Quintのセットアップ
-
-Quintを使うには以下のページに従ってください
-
-<https://quint.sh/docs/getting-started>
+モデルが扱うのは、操作状態、交換待ちの有無、時間切れかどうかです。タイマーの残り秒数やフレームは省きます。ナイフが折れて交換待ちになると、交換タイマーが先に切れる順序と、ゲームが先に時間切れになる順序のどちらにも進めます。
 
 ## 状態変数と初期化
 
@@ -69,11 +59,11 @@ action init = all {
 }
 ```
 
-`var`で変数を、`action` で状態に対する操作を定義していきます。`init` はゲーム開始時の状態です。`'` が付いた変数はaction実行後の値を表します。
+`var` で状態変数を、`action` で状態遷移を定義します。`init` はゲーム開始時の状態です。`'` が付いた変数はアクション実行後の値を表します。
 
 ## 状態遷移と不変条件
 
-quintでは `init` で定めた初期状態から出発し、`step` を使って次に進める先を調べます。`step` の `any` に並ぶのは、ナイフが折れる `breakKnife`、交換タイマーが切れる `replaceKnife`、ゲームが時間切れになる `end` です。その時点で条件を満たす処理が次の候補になります。
+Quintでは `init` で定めた初期状態から出発し、`step` を使って次に進める先を調べます。`step` の `any` に並ぶのは、ナイフが折れる `breakKnife`、交換タイマーが切れる `replaceKnife`、ゲームが時間切れになる `end` です。その時点で条件を満たす処理が次の候補になります。
 
 今回はどんな場合でも守りたい不変条件として「ゲームが時間切れなら操作は無効」を定義します。
 
@@ -102,7 +92,7 @@ action end = all {
 }
 ```
 
- `breakKnife` はナイフが折れた時の処理です。`replacementPending` を `true` にして、操作状態を `KnifeBroken` にします。
+`breakKnife` はナイフが折れたときの処理です。`replacementPending` を `true` にして、操作状態を `KnifeBroken` にします。
 
 ```quint
 action breakKnife = all {
@@ -208,7 +198,7 @@ Model checking completed. No error has been found.
 
 ## ルールを破る順序を見つける
 
-先ほどのモデルでは問題なく検査できました。では「ナイフ交換時に操作を無条件で有効」にするとどうなるか見てみます。 `replaceKnife` の操作状態の更新だけを次のように変え、先ほどと同じコマンドを実行します。
+では、ナイフ交換時に操作を無条件で有効にするとどうなるでしょうか。モデルを `lesson02_bug.qnt` にコピーし、モジュール名も `lesson02_bug` にします。`replaceKnife` で変えるのは、操作状態を更新する部分だけです。
 
 ```diff
 -    shuckingState' =
@@ -217,15 +207,68 @@ Model checking completed. No error has been found.
 +    shuckingState' = Ready,
 ```
 
-TLCは不変条件の違反を報告し、そこに至る状態の変化を示しました。
+```powershell
+npx --no-install quint verify lesson02_bug.qnt --invariant=noInputAfterTimeUp --backend=tlc --verbosity=3
+```
 
-1. ナイフが折れ、交換待ちになる。
-2. 交換を待っている間にゲームが時間切れになり、操作が無効になる。
-3. 交換タイマーが切れ、時間切れのまま操作状態が `Ready` に戻る。
+TLCは不変条件の違反を報告し、違反に至るまでに通った状態を表示しました。次は実行ログから反例の部分を抜き出したものです。`q_inv` は、QuintがTLCに渡した `noInputAfterTimeUp` の名前です。`line ...` は変換後のTLA+での行番号を指します。
+
+```text
+Error: Invariant q_inv is violated.
+Error: The behavior up to this point is:
+State 1: <Initial predicate>
+/\ timedOut = FALSE
+/\ replacementPending = FALSE
+/\ shuckingState = [Ready |-> [tag |-> "UNIT"]]
+
+State 2: <breakKnife line 53, col 3 to line 57, col 34 of module lesson02_bug>
+/\ timedOut = FALSE
+/\ replacementPending = TRUE
+/\ shuckingState = [KnifeBroken |-> [tag |-> "UNIT"]]
+
+State 3: <end line 72, col 3 to line 75, col 24 of module lesson02_bug>
+/\ timedOut = TRUE
+/\ replacementPending = TRUE
+/\ shuckingState = [Disabled |-> [tag |-> "UNIT"]]
+
+State 4: <replaceKnife line 63, col 3 to line 66, col 35 of module lesson02_bug>
+/\ timedOut = TRUE
+/\ replacementPending = FALSE
+/\ shuckingState = [Ready |-> [tag |-> "UNIT"]]
+```
+
+`State 2` でナイフが折れ、`State 3` でゲームが時間切れになります。この時点では `timedOut = TRUE` で操作状態も `Disabled` なので、ここまでは不変条件を満たしています。次の `State 4` で交換が完了すると、時間切れのまま `Ready` に戻ります。不変条件が破れるのはここです。検査コマンドにイベントの順序を指定していなくても、TLCは `step` で進める状態をたどってこの順序を見つけました。
 
 ## Godotの実装でも確かめる
 
-TLCで調べたのはQuintのモデルです。Godot側では、制限時間が先に切れたときに操作が無効のままかをテストします。
+反例の「ナイフ破損 → ゲームの時間切れ → 交換タイマーの完了」を、Godotの回帰テストでも再現します。Quintではイベントの前後関係を調べました。Godotではシーンを起動し、タイマーの `timeout` シグナルから実際の処理が呼ばれることを確かめます。
+
+### 時間切れで操作を無効にする
+
+`GameTimer.timeout` が発火すると `_on_game_timer_timeout()` が呼ばれます。終了処理に入ったことを `_ending` に記録し、そのとき操作している牡蠣の `set_input_enabled(false)` を呼びます。Quintの `end` に対応する部分です。
+
+```gdscript
+func _on_game_timer_timeout() -> void:
+    if _ending:
+        return
+    _ending = true
+    # 効果音と画面表示の処理を省略
+    if is_instance_valid(_current_oyster):
+        _current_oyster.set_input_enabled(false)
+    # リザルト画面への切り替えを待つ処理を省略
+```
+
+牡蠣のコントローラーはこの呼び出しを `_opening.set_input_enabled(enabled)` に渡します。`oyster_opening_model.gd` では、無効化を受けた時点で状態が `DISABLED` になります。
+
+```gdscript
+func set_input_enabled(enabled: bool) -> void:
+    if not enabled:
+        state = State.DISABLED
+    elif state == State.DISABLED:
+        state = State.KNIFE_BROKEN if knife.is_broken() else State.READY
+```
+
+### 交換タイマーが切れたときに状態を確認する
 
 ナイフが折れると `_play_knife_break_feedback()` が呼ばれ、`await` で交換タイマーが切れるのを待ちます。
 
@@ -254,7 +297,9 @@ func replace_knife() -> bool:
 
 時間切れで `DISABLED` になっていれば、ここで `false` を返すので、操作状態は変わりません。この条件がQuintの `replaceKnife` で `KnifeBroken` の場合だけ `Ready` に戻す処理に対応します。
 
-`tests/knife_replacement_timeout_test.gd` で「ナイフが折れる → ゲームが時間切れになる → 交換タイマーが切れる」の順序を再現します。交換タイマーを0.35秒に設定してナイフを折り、そのあとゲームの制限時間タイマーを残り0.05秒で再スタートします。
+### 回帰テストで反例と同じ順序を作る
+
+`tests/knife_replacement_timeout_test.gd` ではゲームシーンを起動し、交換時間を0.35秒に設定します。ナイフを殻が開かない角度で押して `KNIFE_BROKEN` になったことを確認し、ゲームの制限時間タイマーを残り0.05秒で再スタートします。
 
 ```gdscript
 var game_timer := shucking.get_node("%GameTimer") as Timer
@@ -271,16 +316,15 @@ await process_frame
 assert(oyster.state == OysterMinigame.State.DISABLED, "交換タイマーが完了しても操作は復活しない")
 ```
 
-`end_delay_timer.stop()` でリザルト画面への切り替えを止め、同じ牡蠣を残します。その牡蠣の交換タイマーが切れるのを待ち、次のフレームで操作状態を確認します。
+`end_delay_timer.stop()` でリザルト画面への切り替えを止め、時間切れ時点の牡蠣をシーンに残します。交換タイマーがまだ動いていれば、時間切れと交換完了の前後関係は反例と同じです。その `timeout` を待ち、次のフレームで `DISABLED` のままかを確認します。
 
-テストでは、制限時間が切れると操作が無効になり、そのあと交換タイマーが切れても操作は復活しませんでした。TLCで検査した「時間切れなら操作は無効」というルールが、この順序では実装でも守られていることが分かりました。
+テストを実行すると、制限時間が切れた直後と、交換タイマーが切れたあとの両方で `DISABLED` を確認できました。バグ入りモデルの `State 4` では `Ready` に戻りましたが、Godotでは交換時の状態チェックで操作が無効のまま保たれます。
 
 ## 最後に
 
 今回は作ったゲームを題材に、一つの仕様をTLA+を使って検査する方法を紹介しました。状態が少なかったのでシンプルに違反が起きないモデルを定義できましたが、状態と更新の数が増えていくほど検査の重要性は増していきます。
 
 ゲームはどうしても状態の塊になってしまい、仕様が増えるにつれてどんどん複雑になっていくので、形式手法を使う価値は十分にあると思います。コードを書く機会が減った分、形式手法を使って検査を行う機会を増やしてみてもいいかもしれません。
-
 
 ## 参考
 
