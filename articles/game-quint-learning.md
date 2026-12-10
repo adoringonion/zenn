@@ -65,7 +65,7 @@ action init = all {
 
 ## 状態遷移と不変条件
 
-モデル検査では、`init` で定めた初期状態から、`step` で定めた次の状態へ進みます。`step` の `any` に並ぶのは、ナイフが折れる `breakKnife`、交換タイマーが切れる `replaceKnife`、ゲームが時間切れになる `end` です。現在の状態で条件を満たすアクションが、次の遷移の候補になります。
+モデル検査では `init` で定めた初期状態を起点に、`step` が許す遷移をたどります。`step` の `any` に並ぶのは、ナイフが折れる `breakKnife`、交換タイマーが切れる `replaceKnife`、ゲームが時間切れになる `end` です。現在の状態で条件を満たすアクションが、次の遷移の候補になります。
 
 今回はどんな場合でも守りたい不変条件として「ゲームが時間切れなら操作は無効」を定義します。
 
@@ -107,7 +107,7 @@ action breakKnife = all {
 }
 ```
 
-`replaceKnife` は交換タイマーが切れたときの処理で、`replacementPending` が `true` のときに進めます。操作状態は `KnifeBroken` なら `Ready` に戻し、`Disabled` ならそのままです。どちらの場合も交換待ちを解除します。
+`replaceKnife` は交換タイマーが切れたときの処理です。`replacementPending` が `true` のときに進めるアクションで、操作状態が `KnifeBroken` なら `Ready` に戻し、`Disabled` ならその状態を維持します。どちらの場合も交換待ちを解除します。
 
 ```quint
 action replaceKnife = all {
@@ -186,7 +186,7 @@ module lesson01_initial {
 Quintで書いたモデルをTLCで検査するには、`quint verify` に `--backend=tlc` を指定します。
 
 ```powershell
-npx --no-install quint verify lesson01_initial.qnt --invariant=noInputAfterTimeUp --backend=tlc --verbosity=3
+npx --no quint verify lesson01_initial.qnt --invariant=noInputAfterTimeUp --backend=tlc --verbosity=3
 ```
 
 結果は以下のように表示されます。
@@ -210,7 +210,7 @@ Model checking completed. No error has been found.
 ```
 
 ```powershell
-npx --no-install quint verify lesson02_bug.qnt --invariant=noInputAfterTimeUp --backend=tlc --verbosity=3
+npx --no quint verify lesson02_bug.qnt --invariant=noInputAfterTimeUp --backend=tlc --verbosity=3
 ```
 
 TLCは不変条件の違反を報告し、違反に至るまでに通った状態を表示しました。次は実行ログから反例の部分を抜き出したものです。`q_inv` は、QuintがTLCに渡した `noInputAfterTimeUp` の名前です。`line ...` は変換後のTLA+での行番号を指します。
@@ -219,23 +219,23 @@ TLCは不変条件の違反を報告し、違反に至るまでに通った状�
 Error: Invariant q_inv is violated.
 Error: The behavior up to this point is:
 State 1: <Initial predicate>
-/\ timedOut = FALSE
 /\ replacementPending = FALSE
+/\ timedOut = FALSE
 /\ shuckingState = [Ready |-> [tag |-> "UNIT"]]
 
-State 2: <breakKnife line 53, col 3 to line 57, col 34 of module lesson02_bug>
-/\ timedOut = FALSE
+State 2: <breakKnife line 47, col 3 to line 51, col 34 of module lesson02_bug>
 /\ replacementPending = TRUE
+/\ timedOut = FALSE
 /\ shuckingState = [KnifeBroken |-> [tag |-> "UNIT"]]
 
-State 3: <end line 72, col 3 to line 75, col 24 of module lesson02_bug>
-/\ timedOut = TRUE
+State 3: <end line 66, col 3 to line 69, col 24 of module lesson02_bug>
 /\ replacementPending = TRUE
+/\ timedOut = TRUE
 /\ shuckingState = [Disabled |-> [tag |-> "UNIT"]]
 
-State 4: <replaceKnife line 63, col 3 to line 66, col 35 of module lesson02_bug>
-/\ timedOut = TRUE
+State 4: <replaceKnife line 57, col 3 to line 60, col 35 of module lesson02_bug>
 /\ replacementPending = FALSE
+/\ timedOut = TRUE
 /\ shuckingState = [Ready |-> [tag |-> "UNIT"]]
 ```
 
@@ -249,7 +249,7 @@ Godotの回帰テストで、反例と同じ「ナイフが折れる → ゲー�
 
 ### 時間切れで操作を無効にする
 
-`GameTimer.timeout` が発火すると `_on_game_timer_timeout()` が呼ばれます。終了処理に入ったことを `_ending` に記録し、そのとき操作している牡蠣の `set_input_enabled(false)` を呼びます。Quintの `end` に対応する部分です。
+`GameTimer.timeout` が発火すると `_on_game_timer_timeout()` が呼ばれます。終了処理に入ったことを `_ending` に記録し、その時点の牡蠣（`_current_oyster`）の `set_input_enabled(false)` を呼びます。Quintの `end` に対応する部分です。
 
 ```gdscript
 func _on_game_timer_timeout() -> void:
@@ -303,7 +303,7 @@ func replace_knife() -> bool:
 
 ### 回帰テストで反例と同じ順序を作る
 
-`tests/knife_replacement_timeout_test.gd` ではゲームシーンを起動し、ナイフの交換タイマーを0.35秒に設定します。殻が開かない角度でナイフを押し込み、`KNIFE_BROKEN` になったことを確認してから、ゲームのタイマーを0.05秒に設定して起動し直します。
+`tests/knife_replacement_timeout_test.gd` ではゲームシーンを起動し、ナイフの交換タイマーを0.35秒に設定します。殻が開かない角度でナイフを押し込み、`KNIFE_BROKEN` になったことを確認してから、制限時間のタイマーを0.05秒に設定して起動し直します。
 
 ```gdscript
 var game_timer := shucking.get_node("%GameTimer") as Timer
