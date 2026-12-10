@@ -227,7 +227,20 @@ TLCは不変条件の違反を報告し、そこに至る状態の変化を示�
 
 TLCで調べたのはQuintのモデルです。Godot側では、制限時間が先に切れたときに操作が無効のままかをテストします。
 
-ゲームの制限時間が切れた時点で、現在の牡蠣の操作状態は `DISABLED` です。交換処理はタイマーを `await` で待ち、待機中に牡蠣が初期化し直されていれば、古い処理を打ち切ります。同じ牡蠣なら `replace_knife()` が呼ばれ、その時点の操作状態を確認します。
+ナイフが折れると `_play_knife_break_feedback()` が呼ばれ、`await` で交換タイマーが切れるのを待ちます。
+
+```gdscript
+func _play_knife_break_feedback() -> void:
+    _apply_visuals()
+    stage_3d.play_knife_break()
+    knife_broken.emit()
+    await get_tree().create_timer(knife_replace_seconds).timeout
+    if _opening.replace_knife():
+        stage_3d.replace_knife()
+    _apply_visuals()
+```
+
+待機中にゲームの制限時間が切れると、牡蠣の操作状態は `DISABLED` になります。交換タイマーが切れたあとに呼ばれる `replace_knife()` は、その時点の操作状態を確認します。
 
 ```gdscript
 func replace_knife() -> bool:
