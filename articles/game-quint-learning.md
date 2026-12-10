@@ -181,7 +181,7 @@ module lesson01_initial {
 
 ## TLCで起こり得る状態を調べる
 
-実際にQuintを実行してモデルを検査してみます。実行するときは `quint verify` に `--backend=tlc` を指定します。
+実際にモデルを検査してみます。Quintで記述しましたが、モデル検査を行うのはTLCです。実行するときは `quint verify` に `--backend=tlc` を指定します。
 
 ```powershell
 npx --no-install quint verify lesson01_initial.qnt --invariant=noInputAfterTimeUp --backend=tlc --verbosity=3
@@ -196,11 +196,9 @@ Model checking completed. No error has been found.
 
 `4 distinct states found` は、重複を除くと4つの状態に到達したという意味です。今回は図の4つの状態にあたり、いずれも「時間切れなら操作は無効」という不変条件を満たしました。
 
-交換タイマーと制限時間のどちらが先に切れる場合も、同じ不変条件で調べられました。図の矢印にあたる処理を書けば、そこから進める順序はTLCが探すので、順序ごとにテストケースを書く手間を省けます。
-
 ## ルールを破る順序を見つける
 
-交換時に操作を無条件で有効にすると、TLCはどんな順序を示すでしょうか。手元の `lesson01_initial.qnt` で `replaceKnife` の操作状態の更新だけを次のように変え、先ほどと同じコマンドを実行します。
+先ほどのモデルでは問題なく検査できました。ではナイフ交換時に操作を無条件で有効にするとどうなるか見てみます。 `replaceKnife` の操作状態の更新だけを次のように変え、先ほどと同じコマンドを実行します。
 
 ```diff
 -    shuckingState' =
@@ -214,8 +212,6 @@ TLCは不変条件の違反を報告し、そこに至る状態の変化を示�
 1. ナイフが折れ、交換待ちになる。
 2. 交換を待っている間にゲームが時間切れになり、操作が無効になる。
 3. 交換タイマーが切れ、時間切れのまま操作状態が `Ready` に戻る。
-
-変更を元に戻してもう一度実行すると、違反は出なくなります。
 
 ## Godotの実装でも確かめる
 
