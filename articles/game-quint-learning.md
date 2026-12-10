@@ -24,7 +24,7 @@ published: false
 
 ## 何を検査するか
 
-ドパ・牡蠣では牡蠣が開かない角度で無理に押し続けると、ナイフが折れて交換されるまで一定時間操作できないペナルティが発生します。交換にかかるのはほんの数秒ですが、交換している間もゲーム全体の残り時間は減ります。そのため時間切れになった後に交換タイマーが切れるということが起こり得ます。
+ドパ・牡蠣では牡蠣が開かない角度で無理に押し続けると、ナイフが折れて交換されるまで一定時間操作できないペナルティが発生します。交換にかかるのはほんの数秒ですが、交換している間もゲーム全体の残り時間は減ります。そのため時間切れになった後に交換タイマーが切れるということが起こり得ます。この場合起こってほしくないのは「ゲーム全体の時間が切れた後に交換タイマーが切れて交換が完了し、ゲームが終了しているのにナイフが操作可能になること」です。これを防ぐために、Quintで状態遷移をモデル化して検査します。
 
 ```mermaid
 graph TB
@@ -39,20 +39,17 @@ graph TB
     EndPending -->|交換タイマーが切れる| Ended
 ```
 
-モデルに書くのは、図の矢印で表した「ナイフが折れる」「交換タイマーが切れる」「制限時間が切れる」の3つです。こうすると、残り秒数やナイフの角度を決めずに、出来事の前後関係を調べられます。
+モデルに書くのは、今回の検査で必要な「ナイフの状態」「交換タイマー」「制限時間」の3つの状態です。
 
 ## Quintのセットアップ
 
-手元で試すにはNode.jsとnpm、TLCを動かすためのJava 21を用意します。モデルを置く作業フォルダーを作り、その中でQuint 0.33.1をインストールします。
+Quintを使うには以下のページに従ってください
 
-```powershell
-npm init -y
-npm install --save-dev --save-exact @informalsystems/quint@0.33.1
-```
+<https://quint.sh/docs/getting-started>
 
 ## 状態変数と初期化
 
-タイマーが切れる順序を調べたいので、図の各状態を3つの変数で表します。
+今回の仕様を検査するにあたり、図の各状態を3つの変数で表します。
 
 * `timedOut` はゲームの制限時間が切れたかどうかです。
 * `shuckingState` は牡蠣むきの操作状態です。操作可能なら `Ready`、ナイフが折れていれば `KnifeBroken`、時間切れで操作が無効なら `Disabled` です。
@@ -93,7 +90,7 @@ val noInputAfterTimeUp =
 
 `val` でこの式に `noInputAfterTimeUp` と名前を付けます。コマンド実行時に `--invariant=noInputAfterTimeUp` を指定すると、Quintは調べた状態ごとに式が `true` かを確かめます。
 
-ナイフが折れると `breakKnife` が `replacementPending` を `true` にします。ゲームが時間切れになると、`end` は操作状態を `Disabled` にして、交換待ちの有無を引き継ぎます。
+`end` はゲームが時間切れになったときの処理です。`replacementPending` の状態はそのまま引き継ぎ、操作状態を `Disabled` にして `timedOut` を `true` にします。最初に `not(timedOut)` を条件に置くことで、すでに時間切れの状態から `end` が実行されることを防ぎます。
 
 ```quint
 action end = all {
@@ -102,6 +99,19 @@ action end = all {
   replacementPending' = replacementPending,
   shuckingState' = Disabled,
   timedOut' = true
+}
+```
+
+ `breakKnife` はナイフが折れた時の処理です。`replacementPending` を `true` にして、操作状態を `KnifeBroken` にします。
+
+```quint
+action breakKnife = all {
+  not(timedOut),
+  shuckingState == Ready,
+
+  timedOut' = timedOut,
+  shuckingState' = KnifeBroken,
+  replacementPending' = true
 }
 ```
 
@@ -198,7 +208,7 @@ Model checking completed. No error has been found.
 
 ## ルールを破る順序を見つける
 
-先ほどのモデルでは問題なく検査できました。ではナイフ交換時に操作を無条件で有効にするとどうなるか見てみます。 `replaceKnife` の操作状態の更新だけを次のように変え、先ほどと同じコマンドを実行します。
+先ほどのモデルでは問題なく検査できました。では「ナイフ交換時に操作を無条件で有効」にするとどうなるか見てみます。 `replaceKnife` の操作状態の更新だけを次のように変え、先ほどと同じコマンドを実行します。
 
 ```diff
 -    shuckingState' =
