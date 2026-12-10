@@ -234,7 +234,8 @@ func _play_knife_break_feedback() -> void:
     _apply_visuals()
     stage_3d.play_knife_break()
     knife_broken.emit()
-    await get_tree().create_timer(knife_replace_seconds).timeout
+    _knife_replacement_timer.start(knife_replace_seconds)
+    await _knife_replacement_timer.timeout
     if _opening.replace_knife():
         stage_3d.replace_knife()
     _apply_visuals()
@@ -263,23 +264,24 @@ assert(oyster.state == OysterMinigame.State.DISABLED, "時間切れで操作が�
 var end_delay_timer := shucking.get_node("%EndDelayTimer") as Timer
 end_delay_timer.stop()
 
-# 交換タイマーを待つ処理が再開し、終了後の表示を更新するところを観察する。
-var gauge := oyster.opening_gauge
-gauge.set_value_no_signal(gauge.max_value)
-assert(not is_equal_approx(gauge.value, oyster.open_progress * 100.0))
-await gauge.value_changed
-assert(is_equal_approx(gauge.value, oyster.open_progress * 100.0), "交換処理が開き具合の表示を更新する")
+var knife_replacement_timer := oyster.get_node("%KnifeReplacementTimer") as Timer
+assert(not knife_replacement_timer.is_stopped(), "時間切れの時点で交換を待っている")
+await knife_replacement_timer.timeout
+await process_frame
 assert(oyster.state == OysterMinigame.State.DISABLED, "交換タイマーが完了しても操作は復活しない")
 ```
 
-`end_delay_timer.stop()` でリザルト画面への切り替えを止め、同じ牡蠣を残します。交換タイマー後に `_apply_visuals()` がゲージを書き直すので、その通知を待って操作状態をもう一度確認します。
+`end_delay_timer.stop()` でリザルト画面への切り替えを止め、同じ牡蠣を残します。その牡蠣の交換タイマーが切れるのを待ち、次のフレームで操作状態を確認します。
 
 テストでは、制限時間が切れると操作が無効になり、そのあと交換タイマーが切れても操作は復活しませんでした。TLCで検査した「時間切れなら操作は無効」というルールが、この順序では実装でも守られていることが分かりました。
 
-## ゲームのどんなルールを検査できるか
+## 最後に
 
-ドパ・牡蠣なら、ぐるくんが食べた牡蠣の数も題材になります。たとえば「時間切れのあとに数が増えない」というルールなら、牡蠣が開く処理と時間切れがどちらの順序で起きても守れるかを調べられます。
+今回は作ったゲームを題材に、一つの仕様をTLA+を使って検査する方法を紹介しました。状態が少なかったのでシンプルに違反が起きないモデルを定義できましたが、状態と更新の数が増えていくほど検査の重要性は増していきます。
 
-自分のゲームで試すなら、「この処理を待っている間に、別のことが起きたらどうなる？」と思う場面を一つ選ぶと始めやすいです。今回のように、そこで起こり得る出来事と守りたいルールを一つ書けば、手元のPCで検査を試せます。
+ゲームはどうしても状態の塊になってしまい、仕様が増えるにつれてどんどん複雑になっていくので、形式手法を使う価値は十分にあると思います。コードを書く機会が減った分、形式手法を使って検査を行う機会を増やしてみてもいいかもしれません。
 
-Quintでルールを書いてTLCで検査する流れは、[チケット販売を題材にした記事](https://zenn.dev/karamage/articles/73027ee36796dc)を参考にしました。
+
+## 参考
+
+<https://zenn.dev/karamage/articles/73027ee36796dc>
